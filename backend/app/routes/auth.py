@@ -36,6 +36,6 @@ def callback(request: Request):
 
    
     #return user
-    return RedirectResponse("https://zenyamaguchi.github.io/SpotifyApp/#/dashboard")
+    return RedirectResponse(url="/#/dashboard")
 
  
