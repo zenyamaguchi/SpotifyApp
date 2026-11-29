@@ -1,37 +1,73 @@
-from fastapi import APIRouter, Request, HTTPException
-from app.services import spotify_service
-from fastapi import HTTPException
+from fastapi import APIRouter, HTTPException, Request
 
+from app.services import spotify_service
 
 router = APIRouter()
 
-@router.get("/profile")
-def profile(request: Request):
+VALID_TIME_RANGES = {"short_term", "medium_term", "long_term"}
 
+
+def require_token(request: Request) -> str:
     access_token = request.session.get("access_token")
     if not access_token:
-     raise HTTPException(status_code=401, detail="Please log in with Spotify")
-    
+        raise HTTPException(status_code=401, detail="Please log in with Spotify")
+    return access_token
+
+
+def time_range_param(request: Request) -> str:
+    value = request.query_params.get("time_range", "medium_term")
+    if value not in VALID_TIME_RANGES:
+        raise HTTPException(
+            status_code=400,
+            detail="time_range must be short_term, medium_term, or long_term",
+        )
+    return value
+
+
+def limit_param(request: Request, default: int) -> int:
+    raw = request.query_params.get("limit")
+    if raw is None:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="limit must be an integer") from None
+    if value < 1 or value > 50:
+        raise HTTPException(status_code=400, detail="limit must be between 1 and 50")
+    return value
+
+
+@router.get("/profile")
+def profile(request: Request):
+    access_token = require_token(request)
     return spotify_service.get_current_user(access_token)
+
 
 @router.get("/top-artists")
 def top_artists(request: Request):
+    access_token = require_token(request)
+    artists = spotify_service.get_top_artists(
+        access_token,
+        limit=limit_param(request, default=20),
+        time_range=time_range_param(request),
+    )
+    return spotify_service.simplify_artists(artists)
 
-    access_token = request.session.get("access_token")
-
-    return spotify_service.simplify_artists(spotify_service.get_top_artists(access_token))
 
 @router.get("/top-tracks")
 def get_top_tracks(request: Request):
+    access_token = require_token(request)
+    return spotify_service.get_top_tracks(
+        access_token,
+        limit=limit_param(request, default=20),
+        time_range=time_range_param(request),
+    )
 
-    access_token = request.session.get("access_token")
-
-    return spotify_service.get_top_tracks(access_token)
 
 @router.get("/genre-breakdown")
 def get_genre_breakdown(request: Request):
-
-    access_token = request.session.get("access_token")
-
-    return spotify_service.get_genre_breakdown(access_token)
-
+    access_token = require_token(request)
+    return spotify_service.get_genre_breakdown(
+        access_token,
+        time_range=time_range_param(request),
+    )
