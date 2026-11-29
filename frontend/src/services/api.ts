@@ -35,6 +35,37 @@ export type Track = {
 
 export type SummaryReason = "unconfigured" | "failed" | "empty" | "busy";
 
+export type MapCluster = {
+    id: number;
+    label: string;
+    color: string;
+};
+
+export type MapArtist = {
+    id: string;
+    name: string;
+    genres: string[];
+    image: string | null;
+    popularity: number;
+    x: number;
+    y: number;
+    cluster: number;
+    source: "top" | "discovery";
+    spotify_url: string;
+    label: boolean;
+};
+
+export type DiscoveryMap = {
+    available: boolean;
+    reason: SummaryReason | "failed" | null;
+    detail: string | null;
+    projection: string | null;
+    embedding_model: string | null;
+    note: string | null;
+    clusters: MapCluster[];
+    artists: MapArtist[];
+};
+
 export type ListeningSummary = {
     available: boolean;
     title: string | null;
@@ -231,5 +262,70 @@ export async function getListeningSummary(
         cached: data.cached === true,
         reason: available ? null : reason ?? "failed",
         detail,
+    };
+}
+
+export async function getDiscoveryMap(timeRange: TimeRange = "medium_term"): Promise<DiscoveryMap> {
+    const data = await readJson(
+        await apiFetch(`/api/discovery-map?${rangeQuery(timeRange)}`),
+        "discovery map",
+    );
+    if (!isRecord(data)) {
+        throw new Error("Unexpected discovery map response");
+    }
+
+    const clusters = Array.isArray(data.clusters)
+        ? data.clusters.flatMap((cluster) => {
+            if (!isRecord(cluster) || typeof cluster.label !== "string") {
+                return [];
+            }
+            return [{
+                id: Number(cluster.id),
+                label: cluster.label,
+                color: typeof cluster.color === "string" ? cluster.color : "#1DB954",
+            }];
+        })
+        : [];
+
+    const artists = Array.isArray(data.artists)
+        ? data.artists.flatMap((artist) => {
+            if (!isRecord(artist) || typeof artist.id !== "string" || typeof artist.name !== "string") {
+                return [];
+            }
+            return [{
+                id: artist.id,
+                name: artist.name,
+                genres: Array.isArray(artist.genres)
+                    ? artist.genres.filter((genre): genre is string => typeof genre === "string")
+                    : [],
+                image: typeof artist.image === "string" ? artist.image : null,
+                popularity: typeof artist.popularity === "number" ? artist.popularity : 0,
+                x: typeof artist.x === "number" ? artist.x : 50,
+                y: typeof artist.y === "number" ? artist.y : 50,
+                cluster: typeof artist.cluster === "number" ? artist.cluster : 0,
+                source: artist.source === "discovery" ? "discovery" as const : "top" as const,
+                spotify_url: typeof artist.spotify_url === "string"
+                    ? artist.spotify_url
+                    : `https://open.spotify.com/artist/${artist.id}`,
+                label: artist.label === true,
+            }];
+        })
+        : [];
+
+    const available = data.available === true && artists.length > 0;
+    const reason =
+        data.reason === "unconfigured" || data.reason === "failed" || data.reason === "empty" || data.reason === "busy"
+            ? data.reason
+            : null;
+
+    return {
+        available,
+        reason: available ? null : reason ?? "failed",
+        detail: typeof data.detail === "string" && data.detail.trim() !== "" ? data.detail.trim() : null,
+        projection: typeof data.projection === "string" ? data.projection : null,
+        embedding_model: typeof data.embedding_model === "string" ? data.embedding_model : null,
+        note: typeof data.note === "string" ? data.note : null,
+        clusters,
+        artists,
     };
 }

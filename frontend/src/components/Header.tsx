@@ -33,6 +33,9 @@ export default function Header({ brandIsHeading = false }: HeaderProps) {
                 <a href="#/top" aria-current={route === "top" ? "page" : undefined}>
                     Top music
                 </a>
+                <a href="#/explore" aria-current={route === "explore" ? "page" : undefined}>
+                    Explore
+                </a>
             </nav>
         </header>
     );

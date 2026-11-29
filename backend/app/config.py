@@ -31,6 +31,13 @@ LLM_PROVIDER_DEFAULTS = {
 # Used only when Gemini returns 404 for the default model and LLM_MODEL is unset.
 GEMINI_FALLBACK_MODEL = "gemini-3.5-flash-lite"
 
+# Discovery map embeddings. "gemini" calls the embeddings API with LLM_API_KEY.
+# "fastembed" is recognized but not installed: the free Render instance cannot spare
+# the ONNX model. Leave EMBEDDING_MODEL unset to use gemini-embedding-2.
+EMBEDDING_PROVIDER = os.getenv("EMBEDDING_PROVIDER", "gemini").strip().lower() or "gemini"
+EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "").strip()
+GEMINI_EMBEDDING_MODEL = "gemini-embedding-2"
+
 
 def llm_settings() -> tuple[str, str, str]:
     provider = LLM_PROVIDER if LLM_PROVIDER in LLM_PROVIDER_DEFAULTS else "gemini"
