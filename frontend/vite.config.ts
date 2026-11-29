@@ -15,6 +15,7 @@ export default defineConfig({
       "/top-artists": localApi,
       "/top-tracks": localApi,
       "/genre-breakdown": localApi,
+      "/listening-summary": localApi,
     },
   },
 })

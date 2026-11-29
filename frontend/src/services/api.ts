@@ -33,6 +33,16 @@ export type Track = {
     image: string | null;
 };
 
+export type SummaryReason = "unconfigured" | "failed" | "empty";
+
+export type ListeningSummary = {
+    available: boolean;
+    title: string | null;
+    summary: string | null;
+    cached: boolean;
+    reason: SummaryReason | null;
+};
+
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -178,4 +188,38 @@ export async function getTopTracks(
         .map(normalizeTrack)
         .filter((track): track is Track => track !== null)
         .slice(0, limit);
+}
+
+export async function getListeningSummary(
+    timeRange: TimeRange = "medium_term",
+    refresh = false,
+): Promise<ListeningSummary> {
+    const params = new URLSearchParams({ time_range: timeRange });
+    if (refresh) {
+        params.set("refresh", "1");
+    }
+    const data = await readJson(
+        await apiFetch(`/listening-summary?${params}`),
+        "listening summary",
+    );
+    if (!isRecord(data)) {
+        throw new Error("Unexpected listening summary response");
+    }
+
+    const title = typeof data.title === "string" && data.title.trim() !== "" ? data.title.trim() : null;
+    const summary =
+        typeof data.summary === "string" && data.summary.trim() !== "" ? data.summary.trim() : null;
+    const available = data.available === true && title !== null && summary !== null;
+    const reason =
+        data.reason === "unconfigured" || data.reason === "failed" || data.reason === "empty"
+            ? data.reason
+            : null;
+
+    return {
+        available,
+        title,
+        summary,
+        cached: data.cached === true,
+        reason: available ? null : reason ?? "failed",
+    };
 }
