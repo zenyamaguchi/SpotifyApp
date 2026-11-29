@@ -1,6 +1,7 @@
 import { useState } from "react";
 import GenreChart from "../components/GenreChart";
 import Header from "../components/Header";
+import ListeningSummaryCard from "../components/ListeningSummary";
 import ProfileCard from "../components/ProfileCard";
 import TimeRangeToggle from "../components/TimeRangeToggle";
 import TopArtistsList from "../components/TopArtistsList";
@@ -26,6 +27,7 @@ function Dashboard() {
                     <h3>Top artists</h3>
                     <TopArtistsList timeRange={timeRange} limit={5} variant="compact" />
                 </div>
+                <ListeningSummaryCard timeRange={timeRange} />
                 <div className="panel-footer">
                     <a className="button" href="#/top">
                         See top artists and songs

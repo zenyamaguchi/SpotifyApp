@@ -8,3 +8,29 @@ CLIENT_SECRET = os.getenv("CLIENT_SECRET")
 REDIRECT_URI = os.getenv("REDIRECT_URI")
 # Secure cookies stay on unless local HTTP opts out with SESSION_HTTPS_ONLY=false.
 SESSION_HTTPS_ONLY = os.getenv("SESSION_HTTPS_ONLY", "true").lower() in {"1", "true", "yes"}
+
+# Listening summaries use an OpenAI-compatible chat API.
+# LLM_PROVIDER picks the defaults. LLM_MODEL and LLM_BASE_URL override them when set.
+LLM_PROVIDER = os.getenv("LLM_PROVIDER", "gemini").strip().lower() or "gemini"
+LLM_API_KEY = os.getenv("LLM_API_KEY", "").strip()
+LLM_MODEL = os.getenv("LLM_MODEL", "").strip()
+LLM_BASE_URL = os.getenv("LLM_BASE_URL", "").strip()
+
+LLM_PROVIDER_DEFAULTS = {
+    "gemini": {
+        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "model": "gemini-3.8-flash",
+    },
+    "openai": {
+        "base_url": "https://api.openai.com/v1",
+        "model": "gpt-4o-mini",
+    },
+}
+
+
+def llm_settings() -> tuple[str, str, str]:
+    provider = LLM_PROVIDER if LLM_PROVIDER in LLM_PROVIDER_DEFAULTS else "gemini"
+    defaults = LLM_PROVIDER_DEFAULTS[provider]
+    base_url = LLM_BASE_URL or defaults["base_url"]
+    model = LLM_MODEL or defaults["model"]
+    return provider, base_url, model

@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, Request
 
-from app.services import spotify_service
+from app.services import spotify_service, summary_service
 
 router = APIRouter()
 
@@ -71,3 +71,11 @@ def get_genre_breakdown(request: Request):
         access_token,
         time_range=time_range_param(request),
     )
+
+
+@router.get("/listening-summary")
+def listening_summary(request: Request):
+    access_token = require_token(request)
+    time_range = time_range_param(request)
+    refresh = request.query_params.get("refresh", "").lower() in {"1", "true", "yes"}
+    return summary_service.summarize(request, access_token, time_range, refresh)
