@@ -40,6 +40,7 @@ type Genre = {
 };
 
 const LABEL_SHARE = 0.12;
+const CHART_FONT = '"Inter Variable", Inter, "Helvetica Neue", Arial, sans-serif';
 
 function useChartHeight(): number {
     const [height, setHeight] = useState(250);
@@ -59,6 +60,15 @@ function sliceLabel(name: string): string {
     return name.length > 16 ? `${name.slice(0, 15)}…` : name;
 }
 
+function labelFill(hex: string): string {
+    const value = Number.parseInt(hex.slice(1), 16);
+    const red = (value >> 16) & 255;
+    const green = (value >> 8) & 255;
+    const blue = value & 255;
+    const luminance = (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255;
+    return luminance > 0.62 ? "#0b0b0b" : "#ffffff";
+}
+
 function renderSliceLabel(props: PieLabelRenderProps, genres: Genre[]) {
     const { cx, cy, midAngle, innerRadius, outerRadius, index, percent } = props;
     const genre = genres[index];
@@ -73,8 +83,8 @@ function renderSliceLabel(props: PieLabelRenderProps, genres: Genre[]) {
 
     const radius = innerRadius + (outerRadius - innerRadius) * 0.58;
     const radian = Math.PI / 180;
-    const x = cx + radius * Math.cos(-midAngle * radian);
-    const y = cy + radius * Math.sin(-midAngle * radian);
+    const x = Math.round(cx + radius * Math.cos(-midAngle * radian));
+    const y = Math.round(cy + radius * Math.sin(-midAngle * radian));
 
     let angle = -midAngle;
     angle = ((angle % 360) + 360) % 360;
@@ -84,17 +94,18 @@ function renderSliceLabel(props: PieLabelRenderProps, genres: Genre[]) {
 
     return (
         <text
+            className="chart-label"
             x={x}
             y={y}
-            fill="white"
+            fill={labelFill(COLORS[index % COLORS.length])}
+            stroke="none"
             textAnchor="middle"
             dominantBaseline="central"
-            fontSize={11}
-            fontWeight={700}
-            stroke="rgba(0,0,0,0.8)"
-            strokeWidth={3}
-            paintOrder="stroke"
-            transform={`rotate(${angle}, ${x}, ${y})`}
+            fontFamily={CHART_FONT}
+            fontSize={12}
+            fontWeight={600}
+            letterSpacing="-0.02em"
+            transform={`rotate(${Math.round(angle)}, ${x}, ${y})`}
         >
             {sliceLabel(genre.genre)}
         </text>
@@ -184,10 +195,13 @@ function GenreChart({ timeRange }: GenreChartProps) {
                                     border: "1px solid rgba(255,255,255,0.12)",
                                     borderRadius: 10,
                                     color: "#fff",
+                                    fontFamily: CHART_FONT,
                                     fontSize: 13,
+                                    fontWeight: 500,
+                                    letterSpacing: "-0.011em",
                                 }}
-                                itemStyle={{ color: "#fff" }}
-                                labelStyle={{ color: "#b3b3b3" }}
+                                itemStyle={{ color: "#fff", fontFamily: CHART_FONT, fontWeight: 500 }}
+                                labelStyle={{ color: "#b3b3b3", fontFamily: CHART_FONT, fontWeight: 600 }}
                             />
                         </PieChart>
                     </ResponsiveContainer>
