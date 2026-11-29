@@ -95,7 +95,10 @@ export default function ListeningSummaryCard({ timeRange }: ListeningSummaryCard
                 <p className="status">Not enough listening history in this range to write a summary yet.</p>
             )}
             {status === "error" && (
-                <p className="status">Couldn't write a summary just now. Try again in a moment.</p>
+                <p className="status">
+                    Couldn't write a summary just now.
+                    {result?.detail ? ` ${result.detail}` : " Try again in a moment."}
+                </p>
             )}
         </div>
     );

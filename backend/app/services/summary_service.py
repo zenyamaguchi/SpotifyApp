@@ -32,14 +32,48 @@ _memory: dict[tuple[str, str], dict[str, str]] = {}
 _inflight: dict[tuple[str, str], threading.Event] = {}
 
 
-def unavailable(reason: str) -> dict:
+class SummaryError(Exception):
+    def __init__(self, detail: str):
+        super().__init__(detail)
+        self.detail = detail
+
+
+def unavailable(reason: str, detail: str | None = None) -> dict:
     return {
         "available": False,
         "title": None,
         "summary": None,
         "cached": False,
         "reason": reason,
+        "detail": detail,
     }
+
+
+def _redact(text: str) -> str:
+    cleaned = " ".join(text.split())
+    cleaned = re.sub(r"AIza[0-9A-Za-z\-_]{10,}", "[key]", cleaned)
+    cleaned = re.sub(r"sk-[A-Za-z0-9_\-]{8,}", "[key]", cleaned)
+    cleaned = re.sub(r"Bearer\s+\S+", "Bearer [key]", cleaned, flags=re.IGNORECASE)
+    return cleaned[:220]
+
+
+def upstream_detail(kind: str, response: httpx.Response) -> str:
+    message = ""
+    try:
+        payload = response.json()
+    except Exception:
+        payload = None
+    if isinstance(payload, dict):
+        error = payload.get("error")
+        if isinstance(error, dict) and isinstance(error.get("message"), str):
+            message = error["message"]
+        elif isinstance(error, str):
+            message = error
+        elif isinstance(payload.get("message"), str):
+            message = payload["message"]
+    if not message:
+        message = response.text[:180]
+    return f"{kind} error {response.status_code}: {_redact(message)}"
 
 
 def _token_key(access_token: str, time_range: str) -> tuple[str, str]:
@@ -187,32 +221,92 @@ def format_facts(facts: dict) -> str:
     return "\n".join(lines)
 
 
-def generate_summary(facts: dict) -> tuple[str, str]:
-    _, base_url, model = config.llm_settings()
-    response = httpx.post(
+def completion_payload(provider: str, model: str, facts: dict) -> dict:
+    payload: dict = {
+        "model": model,
+        "temperature": 0.8,
+        # Gemini 3 Flash thinks by default, and those tokens count against this limit.
+        # 800 was small enough to come back empty. "low" keeps the free-tier call short.
+        "max_tokens": 2048,
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": format_facts(facts)},
+        ],
+    }
+    if provider == "gemini":
+        payload["reasoning_effort"] = "low"
+    return payload
+
+
+def _post_completion(base_url: str, payload: dict) -> httpx.Response:
+    return httpx.post(
         _completions_url(base_url),
         headers={
             "Authorization": f"Bearer {config.LLM_API_KEY}",
             "Content-Type": "application/json",
         },
-        json={
-            "model": model,
-            "temperature": 0.8,
-            "max_tokens": 800,
-            "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": format_facts(facts)},
-            ],
-        },
+        json=payload,
         timeout=25.0,
     )
-    response.raise_for_status()
-    body = response.json()
-    message = body["choices"][0]["message"]
-    text = _message_text(message)
-    if not text.strip():
-        raise ValueError("empty completion")
-    return parse_summary_payload(text)
+
+
+def _model_not_found(response: httpx.Response) -> bool:
+    if response.status_code != 404:
+        return False
+    detail = upstream_detail("provider", response).lower()
+    return "not found" in detail or "not_found" in detail or "model" in detail
+
+
+def generate_summary(facts: dict) -> tuple[str, str]:
+    provider, base_url, model = config.llm_settings()
+    payload = completion_payload(provider, model, facts)
+    logger.info(
+        "Listening summary request provider=%s model=%s host=%s",
+        provider,
+        model,
+        base_url.split("/")[2] if "://" in base_url else base_url,
+    )
+    response = _post_completion(base_url, payload)
+    if (
+        provider == "gemini"
+        and not config.LLM_MODEL
+        and model != config.GEMINI_FALLBACK_MODEL
+        and _model_not_found(response)
+    ):
+        logger.warning(
+            "Gemini model %s was not found; retrying %s",
+            model,
+            config.GEMINI_FALLBACK_MODEL,
+        )
+        payload = completion_payload(provider, config.GEMINI_FALLBACK_MODEL, facts)
+        response = _post_completion(base_url, payload)
+        model = config.GEMINI_FALLBACK_MODEL
+
+    if response.status_code >= 400:
+        raise SummaryError(upstream_detail("provider", response))
+
+    try:
+        body = response.json()
+        choice = body["choices"][0]
+        message = choice["message"]
+        text = _message_text(message if isinstance(message, dict) else {})
+        text = re.sub(r"<thought>.*?</thought>", "", text, flags=re.DOTALL | re.IGNORECASE).strip()
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        raise SummaryError("provider error: response was not a chat completion") from exc
+
+    if not text:
+        finish = ""
+        try:
+            finish = str(body["choices"][0].get("finish_reason") or "")
+        except Exception:
+            finish = ""
+        suffix = f" (finish_reason={finish})" if finish else ""
+        raise SummaryError(f"provider error: empty completion from {model}{suffix}")
+
+    try:
+        return parse_summary_payload(text)
+    except (ValueError, json.JSONDecodeError) as exc:
+        raise SummaryError("provider error: could not read summary JSON") from exc
 
 
 def _remember(request, access_token: str, time_range: str, title: str, summary: str) -> None:
@@ -222,7 +316,7 @@ def _remember(request, access_token: str, time_range: str, title: str, summary: 
 
 def summarize(request, access_token: str, time_range: str, refresh: bool) -> dict:
     if not config.LLM_API_KEY.strip():
-        return unavailable("unconfigured")
+        return unavailable("unconfigured", "missing key")
 
     if not refresh:
         session_hit = _session_get(request, time_range)
@@ -260,7 +354,7 @@ def summarize(request, access_token: str, time_range: str, refresh: bool) -> dic
                 "cached": True,
                 "reason": None,
             }
-        return unavailable("failed")
+        return unavailable("failed", "summary generation failed")
 
     try:
         facts = collect_facts(access_token, time_range)
@@ -275,10 +369,20 @@ def summarize(request, access_token: str, time_range: str, refresh: bool) -> dic
             "summary": summary,
             "cached": False,
             "reason": None,
+            "detail": None,
         }
+    except SummaryError as exc:
+        logger.warning("Listening summary failed: %s", exc.detail)
+        return unavailable("failed", exc.detail)
+    except httpx.HTTPStatusError as exc:
+        host = exc.request.url.host or ""
+        kind = "spotify" if "spotify" in host else "provider"
+        detail = upstream_detail(kind, exc.response)
+        logger.warning("Listening summary failed: %s", detail)
+        return unavailable("failed", detail)
     except Exception:
         logger.exception("Listening summary failed")
-        return unavailable("failed")
+        return unavailable("failed", "unexpected server error")
     finally:
         with _lock:
             _inflight.pop(key, None)
