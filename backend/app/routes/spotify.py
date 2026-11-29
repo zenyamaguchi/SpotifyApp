@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, Request
 
-from app.services import spotify_service, summary_service
+from app.services import discovery_service, spotify_service, summary_service
 
 router = APIRouter()
 
@@ -71,6 +71,13 @@ def get_genre_breakdown(request: Request):
         access_token,
         time_range=time_range_param(request),
     )
+
+
+@router.get("/api/discovery-map")
+def discovery_map(request: Request):
+    access_token = require_token(request)
+    time_range = time_range_param(request)
+    return discovery_service.discovery_map(access_token, time_range)
 
 
 @router.get("/listening-summary")

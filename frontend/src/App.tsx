@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import useHashRoute from "./hooks/useHashRoute";
 import Dashboard from "./pages/Dashboard";
+import Explore from "./pages/Explore";
 import Login from "./pages/Login";
 import TopMusic from "./pages/TopMusic";
 import { getProfile } from "./services/api";
@@ -45,6 +46,10 @@ function App() {
 
     if (route === "top") {
         return <TopMusic />;
+    }
+
+    if (route === "explore") {
+        return <Explore />;
     }
 
     return <Dashboard />;

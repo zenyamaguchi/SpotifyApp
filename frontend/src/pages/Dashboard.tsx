@@ -32,6 +32,9 @@ function Dashboard() {
                     <a className="button" href="#/top">
                         See top artists and songs
                     </a>
+                    <a className="button secondary" href="#/explore">
+                        Explore
+                    </a>
                 </div>
             </section>
         </div>
