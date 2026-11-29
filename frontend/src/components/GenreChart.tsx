@@ -1,146 +1,86 @@
 import { useEffect, useState } from "react";
 import {
-    PieChart,
+    Cell,
     Pie,
-    Tooltip,
-    Legend,
+    PieChart,
     ResponsiveContainer,
-    Cell
+    Tooltip,
+    type PieLabelRenderProps,
 } from "recharts";
 
-import { getGenres } from "../services/api";
+import { getGenres, type TimeRange } from "../services/api";
+import LoadError from "./LoadError";
+
 const COLORS = [
-    "#E6194B",
-    "#3CB44B",
-    "#FFE119",
-    "#4363D8",
-    "#F58231",
-    "#911EB4",
-    "#46F0F0",
-    "#F032E6",
-    "#BCF60C",
-    "#FABEBE",
-
-    "#008080",
-    "#E6BEFF",
-    "#9A6324",
-    "#FFFAC8",
-    "#800000",
-    "#AAFFC3",
-    "#808000",
-    "#FFD8B1",
-    "#000075",
-    "#808080",
-
-    "#FF6B6B",
-    "#4ECDC4",
-    "#45B7D1",
-    "#96CEB4",
-    "#FFEEAD",
-    "#DDA0DD",
-    "#98D8C8",
-    "#F7DC6F",
-    "#BB8FCE",
-    "#85C1E9",
-
-    "#F1948A",
-    "#7FB3D5",
-    "#73C6B6",
-    "#F8C471",
-    "#AF7AC5",
-    "#5DADE2",
-    "#48C9B0",
-    "#F5B041",
-    "#EC7063",
-    "#5499C7",
-
-    "#1ABC9C",
-    "#2ECC71",
-    "#3498DB",
-    "#9B59B6",
-    "#34495E",
-    "#F1C40F",
-    "#E67E22",
-    "#E74C3C",
-    "#95A5A6",
-    "#16A085"
+    "#1DB954",
+    "#5B8CFF",
+    "#F5B942",
+    "#E85D4C",
+    "#9B6DFF",
+    "#2EC4B6",
+    "#F07848",
+    "#E85A9B",
+    "#7BD86A",
+    "#6CB6FF",
+    "#84CC16",
+    "#06B6D4",
+    "#A78BFA",
+    "#FACC15",
+    "#FB7185",
+    "#34D399",
+    "#60A5FA",
+    "#F472B6",
+    "#FBBF24",
+    "#818CF8",
 ];
+
 type Genre = {
     genre: string;
     count: number;
 };
 
-function GenreChart() {
-    const [genres, setGenres] = useState<Genre[]>([]);
+const LABEL_SHARE = 0.12;
+
+function useChartHeight(): number {
+    const [height, setHeight] = useState(250);
 
     useEffect(() => {
-        getGenres()
-            .then((data) => {
-                const formattedGenres = Object.entries(data).map(
-                    ([genre, count]) => ({
-                        genre,
-                        count: Number(count)
-                    })
-                );
-
-                setGenres(formattedGenres);
-            })
-            .catch((error) => {
-                console.error("Error fetching genres:", error);
-            });
+        const query = window.matchMedia("(max-width: 700px)");
+        const apply = () => setHeight(query.matches ? 200 : 250);
+        apply();
+        query.addEventListener("change", apply);
+        return () => query.removeEventListener("change", apply);
     }, []);
 
-    if (genres.length === 0) {
-        return (
-            <div className="genre-chart">
-                <p>Loading genres...</p>
-            </div>
-        );
+    return height;
+}
+
+function sliceLabel(name: string): string {
+    return name.length > 16 ? `${name.slice(0, 15)}…` : name;
+}
+
+function renderSliceLabel(props: PieLabelRenderProps, genres: Genre[]) {
+    const { cx, cy, midAngle, innerRadius, outerRadius, index, percent } = props;
+    const genre = genres[index];
+    if (
+        midAngle === undefined ||
+        percent === undefined ||
+        percent < LABEL_SHARE ||
+        genre === undefined
+    ) {
+        return null;
     }
 
-    return (
-        <div className="genre-chart">
-            <h2>Top Genres</h2>
+    const radius = innerRadius + (outerRadius - innerRadius) * 0.58;
+    const radian = Math.PI / 180;
+    const x = cx + radius * Math.cos(-midAngle * radian);
+    const y = cy + radius * Math.sin(-midAngle * radian);
 
-       <ResponsiveContainer width="100%" height={650}>
-    <PieChart>
-  <Pie
-    data={genres}
-    dataKey="count"
-    nameKey="genre"
-    cx="50%"
-    cy="50%"
-    outerRadius={250}
-    labelLine={false}
-    label={({ cx, cy, midAngle, innerRadius, outerRadius, index }: {
-        cx: number;
-        cy: number;
-        midAngle?: number;
-        innerRadius: number;
-        outerRadius: number;
-        index: number;
-    }) => {
-    if (midAngle === undefined) return null;
-    const RADIAN = Math.PI / 180;
-
-    const radius =
-        innerRadius + (outerRadius - innerRadius) * 0.5;
-
-    const x =
-        cx + radius * Math.cos(-midAngle * RADIAN);
-
-    const y =
-        cy + radius * Math.sin(-midAngle * RADIAN);
-
-let angle = -midAngle;
-
-// Normalize angle to 0–360
-angle = ((angle % 360) + 360) % 360;
-
-// Flip text on the left side so it remains readable
-if (angle > 90 && angle < 270) {
-    angle -= 180;
-}
+    let angle = -midAngle;
+    angle = ((angle % 360) + 360) % 360;
+    if (angle > 90 && angle < 270) {
+        angle -= 180;
+    }
 
     return (
         <text
@@ -150,29 +90,121 @@ if (angle > 90 && angle < 270) {
             textAnchor="middle"
             dominantBaseline="central"
             fontSize={11}
-            fontWeight="bold"
-            stroke="black"
-            strokeWidth={2}
+            fontWeight={700}
+            stroke="rgba(0,0,0,0.8)"
+            strokeWidth={3}
             paintOrder="stroke"
             transform={`rotate(${angle}, ${x}, ${y})`}
         >
-            {genres[index].genre}
+            {sliceLabel(genre.genre)}
         </text>
     );
-}}
->
-    {genres.map((entry, index) => (
-        <Cell
-            key={`cell-${entry.genre}`}
-            fill={COLORS[index % COLORS.length]}
-        />
-    ))}
-</Pie>
+}
 
-        <Tooltip />
-        <Legend />
-    </PieChart>
-</ResponsiveContainer>
+type GenreChartProps = {
+    timeRange: TimeRange;
+};
+
+function GenreChart({ timeRange }: GenreChartProps) {
+    const [genres, setGenres] = useState<Genre[]>([]);
+    const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+    const height = useChartHeight();
+
+    useEffect(() => {
+        let cancelled = false;
+        setStatus("loading");
+
+        getGenres(timeRange)
+            .then((data) => {
+                if (cancelled) {
+                    return;
+                }
+                const formatted = Object.entries(data)
+                    .map(([genre, count]) => ({ genre, count }))
+                    .sort((a, b) => b.count - a.count);
+                setGenres(formatted);
+                setStatus("ready");
+            })
+            .catch(() => {
+                if (!cancelled) {
+                    setStatus("error");
+                }
+            });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [timeRange]);
+
+    if (status === "loading") {
+        return (
+            <div className="chart-slot" style={{ minHeight: height }}>
+                <p className="status">Loading genres…</p>
+            </div>
+        );
+    }
+
+    if (status === "error") {
+        return <LoadError label="your genre mix" />;
+    }
+
+    if (genres.length === 0) {
+        return <p className="status">No genre data for this range yet.</p>;
+    }
+
+    return (
+        <div className="genre-chart">
+            <div className="chart-row">
+                <div className="chart-frame" style={{ height }}>
+                    <ResponsiveContainer width="100%" height={height}>
+                        <PieChart margin={{ top: 4, right: 4, bottom: 4, left: 4 }}>
+                            <Pie
+                                data={genres}
+                                dataKey="count"
+                                nameKey="genre"
+                                cx="50%"
+                                cy="50%"
+                                outerRadius="76%"
+                                labelLine={false}
+                                label={(props) => renderSliceLabel(props, genres)}
+                                stroke="#121212"
+                                strokeWidth={2}
+                                isAnimationActive={false}
+                            >
+                                {genres.map((entry, index) => (
+                                    <Cell
+                                        key={`cell-${entry.genre}`}
+                                        fill={COLORS[index % COLORS.length]}
+                                    />
+                                ))}
+                            </Pie>
+                            <Tooltip
+                                contentStyle={{
+                                    background: "#181818",
+                                    border: "1px solid rgba(255,255,255,0.12)",
+                                    borderRadius: 10,
+                                    color: "#fff",
+                                    fontSize: 13,
+                                }}
+                                itemStyle={{ color: "#fff" }}
+                                labelStyle={{ color: "#b3b3b3" }}
+                            />
+                        </PieChart>
+                    </ResponsiveContainer>
+                </div>
+                <ul className="genre-legend" aria-label="Genres">
+                    {genres.map((entry, index) => (
+                        <li key={entry.genre}>
+                            <span
+                                className="swatch"
+                                style={{ background: COLORS[index % COLORS.length] }}
+                            />
+                            <span className="genre-name">{entry.genre}</span>
+                            <span className="genre-count">{entry.count}</span>
+                        </li>
+                    ))}
+                </ul>
+            </div>
         </div>
     );
 }

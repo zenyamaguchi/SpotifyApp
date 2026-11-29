@@ -1,29 +1,53 @@
 import { useEffect, useState } from "react";
-import Login from "./pages/Login";
+import useHashRoute from "./hooks/useHashRoute";
 import Dashboard from "./pages/Dashboard";
+import Login from "./pages/Login";
+import TopMusic from "./pages/TopMusic";
+import { getProfile } from "./services/api";
+
+type Session = "checking" | "in" | "out";
 
 function App() {
-    const [loggedIn, setLoggedIn] = useState(false);
+    const [session, setSession] = useState<Session>("checking");
+    const route = useHashRoute();
 
     useEffect(() => {
-        fetch("https://spotifyapp-spx5.onrender.com/profile", {
-            credentials: "include",
-        })
-            .then((response) => {
-                if (response.ok) {
-                    setLoggedIn(true);
+        let cancelled = false;
+
+        getProfile()
+            .then(() => {
+                if (!cancelled) {
+                    setSession("in");
                 }
             })
-            .catch((error) => {
-                console.error(error);
+            .catch(() => {
+                if (!cancelled) {
+                    setSession("out");
+                }
             });
+
+        return () => {
+            cancelled = true;
+        };
     }, []);
 
-    if (loggedIn) {
-        return <Dashboard />;
+    if (session === "checking") {
+        return (
+            <div className="splash">
+                <p>Loading your Spotify…</p>
+            </div>
+        );
     }
 
-    return <Login />;
+    if (session === "out") {
+        return <Login />;
+    }
+
+    if (route === "top") {
+        return <TopMusic />;
+    }
+
+    return <Dashboard />;
 }
 
 export default App;

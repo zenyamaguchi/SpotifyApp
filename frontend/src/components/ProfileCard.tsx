@@ -1,54 +1,70 @@
 import { useEffect, useState } from "react";
-import { getProfile } from "../services/api";
-//import { apiFetch } from "../services/api";
+import { getProfile, type Profile } from "../services/api";
 
-type Profile = {
-    display_name: string;
-    followers: {
-        total: number;
-    };
-    images: {
-        url: string;
-        height: number;
-        width: number;
-    }[];
-};
 function ProfileCard() {
     const [profile, setProfile] = useState<Profile | null>(null);
+    const [failed, setFailed] = useState(false);
 
     useEffect(() => {
+        let cancelled = false;
+
         getProfile()
             .then((data) => {
-                setProfile(data);
+                if (!cancelled) {
+                    setProfile(data);
+                }
             })
-            .catch((error) => {
-                console.error(error);
+            .catch(() => {
+                if (!cancelled) {
+                    setFailed(true);
+                }
             });
+
+        return () => {
+            cancelled = true;
+        };
     }, []);
 
-    if (!profile) {
+    if (failed) {
         return (
             <div className="profile-card">
-                <p>Loading profile...</p>
+                <p className="status error">Couldn't load your profile.</p>
             </div>
         );
     }
 
-return (
-    <div className="profile-card">
+    if (!profile) {
+        return (
+            <div className="profile-card">
+                <p className="status">Loading profile…</p>
+            </div>
+        );
+    }
 
-        {profile.images.length > 0 && (
-            <img
-                src={profile.images[0].url}
-                alt={`${profile.display_name}'s profile`}
-                className="profile-picture"
-            />
-        )}
+    const initial = profile.display_name.slice(0, 1).toUpperCase();
 
-        <h2>{profile.display_name}</h2>
-        <p>{profile.followers.total} followers</p>
-
-    </div>
-);
+    return (
+        <div className="profile-card">
+            {profile.image ? (
+                <img
+                    src={profile.image}
+                    alt={`${profile.display_name}'s profile`}
+                    className="profile-picture"
+                />
+            ) : (
+                <span className="profile-picture fallback" aria-hidden="true">
+                    {initial}
+                </span>
+            )}
+            <div className="profile-copy">
+                <p className="eyebrow">Signed in</p>
+                <h2>{profile.display_name}</h2>
+                {profile.followers !== null && (
+                    <p className="muted">{profile.followers.toLocaleString()} followers</p>
+                )}
+            </div>
+        </div>
+    );
 }
+
 export default ProfileCard;

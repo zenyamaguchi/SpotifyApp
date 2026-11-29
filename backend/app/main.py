@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 
+from app.config import SESSION_HTTPS_ONLY
 from app.routes.auth import router as auth_router
 from app.routes.spotify import router as spotify_router
 from starlette.middleware.sessions import SessionMiddleware
@@ -12,7 +13,7 @@ app.add_middleware(
     SessionMiddleware,
     secret_key="your-secret-key",
     same_site="lax",   # "lax" works for localhost; use "none" if frontend/backend end up on different domains in prod
-    https_only=True,  # set True in production once you're on HTTPS
+    https_only=SESSION_HTTPS_ONLY,
 )
 app.add_middleware(
     CORSMiddleware,
