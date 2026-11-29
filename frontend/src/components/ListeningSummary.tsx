@@ -5,7 +5,7 @@ type ListeningSummaryCardProps = {
     timeRange: TimeRange;
 };
 
-type Status = "loading" | "ready" | "unavailable" | "empty" | "error";
+type Status = "loading" | "ready" | "unavailable" | "empty" | "busy" | "error";
 
 function statusFrom(result: ListeningSummary): Status {
     if (result.available) {
@@ -16,6 +16,9 @@ function statusFrom(result: ListeningSummary): Status {
     }
     if (result.reason === "empty") {
         return "empty";
+    }
+    if (result.reason === "busy") {
+        return "busy";
     }
     return "error";
 }
@@ -67,7 +70,7 @@ export default function ListeningSummaryCard({ timeRange }: ListeningSummaryCard
             });
     }
 
-    const showRetry = status === "ready" || status === "error";
+    const showRetry = status === "ready" || status === "error" || status === "busy";
 
     return (
         <div className="summary-block" aria-live="polite">
@@ -93,6 +96,9 @@ export default function ListeningSummaryCard({ timeRange }: ListeningSummaryCard
             )}
             {status === "empty" && (
                 <p className="status">Not enough listening history in this range to write a summary yet.</p>
+            )}
+            {status === "busy" && (
+                <p className="status">Gemini is busy right now. Try Regenerate in a minute.</p>
             )}
             {status === "error" && (
                 <p className="status">

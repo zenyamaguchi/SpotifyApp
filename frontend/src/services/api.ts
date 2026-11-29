@@ -33,7 +33,7 @@ export type Track = {
     image: string | null;
 };
 
-export type SummaryReason = "unconfigured" | "failed" | "empty";
+export type SummaryReason = "unconfigured" | "failed" | "empty" | "busy";
 
 export type ListeningSummary = {
     available: boolean;
@@ -212,7 +212,10 @@ export async function getListeningSummary(
         typeof data.summary === "string" && data.summary.trim() !== "" ? data.summary.trim() : null;
     const available = data.available === true && title !== null && summary !== null;
     const reason =
-        data.reason === "unconfigured" || data.reason === "failed" || data.reason === "empty"
+        data.reason === "unconfigured" ||
+        data.reason === "failed" ||
+        data.reason === "empty" ||
+        data.reason === "busy"
             ? data.reason
             : null;
 

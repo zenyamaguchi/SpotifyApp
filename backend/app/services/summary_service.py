@@ -1,8 +1,10 @@
 import hashlib
 import json
 import logging
+import random
 import re
 import threading
+import time
 
 import httpx
 
@@ -31,11 +33,35 @@ _lock = threading.Lock()
 _memory: dict[tuple[str, str], dict[str, str]] = {}
 _inflight: dict[tuple[str, str], threading.Event] = {}
 
+# One extra try after the first failure, twice. Sleeps stay short; the whole
+# sequence, including the HTTP calls, stops around this deadline.
+TRANSIENT_STATUS = {429, 500, 502, 503, 504}
+MAX_RETRIES = 2
+RETRY_DEADLINE_SECONDS = 20.0
+BUSY_MESSAGE = "Gemini is busy right now. Try Regenerate in a minute."
+
 
 class SummaryError(Exception):
-    def __init__(self, detail: str):
+    def __init__(self, detail: str, *, busy: bool = False, log_detail: str | None = None):
         super().__init__(detail)
         self.detail = detail
+        self.busy = busy
+        self.log_detail = log_detail or detail
+
+
+def _sleep(seconds: float) -> None:
+    time.sleep(seconds)
+
+
+def _remaining(deadline: float) -> float:
+    return deadline - time.monotonic()
+
+
+def _sleep_backoff(retry_index: int, deadline: float) -> None:
+    base = 0.4 * (2**retry_index)
+    delay = min(base + random.uniform(0, base * 0.5), max(0.0, _remaining(deadline)))
+    if delay > 0:
+        _sleep(delay)
 
 
 def unavailable(reason: str, detail: str | None = None) -> dict:
@@ -238,7 +264,7 @@ def completion_payload(provider: str, model: str, facts: dict) -> dict:
     return payload
 
 
-def _post_completion(base_url: str, payload: dict) -> httpx.Response:
+def _post_completion(base_url: str, payload: dict, timeout: float = 8.0) -> httpx.Response:
     return httpx.post(
         _completions_url(base_url),
         headers={
@@ -246,44 +272,62 @@ def _post_completion(base_url: str, payload: dict) -> httpx.Response:
             "Content-Type": "application/json",
         },
         json=payload,
-        timeout=25.0,
+        timeout=timeout,
     )
 
 
-def _model_not_found(response: httpx.Response) -> bool:
-    if response.status_code != 404:
-        return False
-    detail = upstream_detail("provider", response).lower()
-    return "not found" in detail or "not_found" in detail or "model" in detail
+def _attempt_model(provider: str, base_url: str, model: str, facts: dict, deadline: float) -> httpx.Response | None:
+    """Try one model, then up to two more times on a busy or unavailable response.
+
+    Returns the last response, or None when every attempt timed out.
+    """
+    last_response: httpx.Response | None = None
+    for attempt in range(MAX_RETRIES + 1):
+        if _remaining(deadline) < 0.5:
+            logger.warning("Listening summary stopped model=%s: retry budget used", model)
+            break
+        timeout = min(8.0, _remaining(deadline))
+        try:
+            response = _post_completion(
+                base_url,
+                completion_payload(provider, model, facts),
+                timeout,
+            )
+        except httpx.TimeoutException as exc:
+            logger.warning(
+                "Listening summary timeout model=%s attempt=%s/%s: %s",
+                model,
+                attempt + 1,
+                MAX_RETRIES + 1,
+                type(exc).__name__,
+            )
+            if attempt < MAX_RETRIES:
+                _sleep_backoff(attempt, deadline)
+            continue
+        if response.status_code in TRANSIENT_STATUS:
+            logger.warning(
+                "Listening summary transient model=%s attempt=%s/%s: %s",
+                model,
+                attempt + 1,
+                MAX_RETRIES + 1,
+                upstream_detail("provider", response),
+            )
+            last_response = response
+            if attempt < MAX_RETRIES:
+                _sleep_backoff(attempt, deadline)
+            continue
+        return response
+    return last_response
 
 
-def generate_summary(facts: dict) -> tuple[str, str]:
-    provider, base_url, model = config.llm_settings()
-    payload = completion_payload(provider, model, facts)
-    logger.info(
-        "Listening summary request provider=%s model=%s host=%s",
-        provider,
-        model,
-        base_url.split("/")[2] if "://" in base_url else base_url,
-    )
-    response = _post_completion(base_url, payload)
-    if (
-        provider == "gemini"
-        and not config.LLM_MODEL
-        and model != config.GEMINI_FALLBACK_MODEL
-        and _model_not_found(response)
-    ):
-        logger.warning(
-            "Gemini model %s was not found; retrying %s",
-            model,
-            config.GEMINI_FALLBACK_MODEL,
-        )
-        payload = completion_payload(provider, config.GEMINI_FALLBACK_MODEL, facts)
-        response = _post_completion(base_url, payload)
-        model = config.GEMINI_FALLBACK_MODEL
-
+def _parse_completion(response: httpx.Response, model: str, provider: str) -> tuple[str, str]:
     if response.status_code >= 400:
-        raise SummaryError(upstream_detail("provider", response))
+        detail = upstream_detail("provider", response)
+        if response.status_code in {429, 503} and provider == "gemini":
+            raise SummaryError(BUSY_MESSAGE, busy=True, log_detail=detail)
+        if response.status_code in {429, 503}:
+            raise SummaryError(f"provider error {response.status_code}", log_detail=detail)
+        raise SummaryError(detail)
 
     try:
         body = response.json()
@@ -307,6 +351,52 @@ def generate_summary(facts: dict) -> tuple[str, str]:
         return parse_summary_payload(text)
     except (ValueError, json.JSONDecodeError) as exc:
         raise SummaryError("provider error: could not read summary JSON") from exc
+
+
+def _model_not_found(response: httpx.Response) -> bool:
+    if response.status_code != 404:
+        return False
+    detail = upstream_detail("provider", response).lower()
+    return "not found" in detail or "not_found" in detail or "model" in detail
+
+
+def _should_try_fallback(provider: str, model: str, response: httpx.Response | None) -> bool:
+    if provider != "gemini" or model == config.GEMINI_FALLBACK_MODEL:
+        return False
+    if response is None:
+        return True
+    if response.status_code in TRANSIENT_STATUS:
+        return True
+    return _model_not_found(response)
+
+
+def generate_summary(facts: dict) -> tuple[str, str]:
+    provider, base_url, model = config.llm_settings()
+    deadline = time.monotonic() + RETRY_DEADLINE_SECONDS
+    logger.info(
+        "Listening summary request provider=%s model=%s host=%s",
+        provider,
+        model,
+        base_url.split("/")[2] if "://" in base_url else base_url,
+    )
+    response = _attempt_model(provider, base_url, model, facts, deadline)
+    if response is not None and response.status_code < 400:
+        return _parse_completion(response, model, provider)
+
+    if _should_try_fallback(provider, model, response):
+        logger.warning(
+            "Listening summary falling back from %s to %s",
+            model,
+            config.GEMINI_FALLBACK_MODEL,
+        )
+        fallback = _attempt_model(provider, base_url, config.GEMINI_FALLBACK_MODEL, facts, deadline)
+        if fallback is not None and fallback.status_code < 400:
+            return _parse_completion(fallback, config.GEMINI_FALLBACK_MODEL, provider)
+        response = fallback if fallback is not None else response
+
+    if response is None:
+        raise SummaryError("provider error: timed out", log_detail="provider error: timed out")
+    return _parse_completion(response, model, provider)
 
 
 def _remember(request, access_token: str, time_range: str, title: str, summary: str) -> None:
@@ -372,8 +462,13 @@ def summarize(request, access_token: str, time_range: str, refresh: bool) -> dic
             "detail": None,
         }
     except SummaryError as exc:
-        logger.warning("Listening summary failed: %s", exc.detail)
+        logger.warning("Listening summary failed: %s", exc.log_detail)
+        if exc.busy:
+            return unavailable("busy")
         return unavailable("failed", exc.detail)
+    except httpx.TimeoutException:
+        logger.warning("Listening summary failed: provider error: timed out")
+        return unavailable("failed", "provider error: timed out")
     except httpx.HTTPStatusError as exc:
         host = exc.request.url.host or ""
         kind = "spotify" if "spotify" in host else "provider"
