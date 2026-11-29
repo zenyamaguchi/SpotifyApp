@@ -19,6 +19,7 @@ LLM_BASE_URL = os.getenv("LLM_BASE_URL", "").strip()
 LLM_PROVIDER_DEFAULTS = {
     "gemini": {
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+        # Listed on https://ai.google.dev/gemini-api/docs/models as Gemini 3.8 Flash.
         "model": "gemini-3.8-flash",
     },
     "openai": {
@@ -26,6 +27,9 @@ LLM_PROVIDER_DEFAULTS = {
         "model": "gpt-4o-mini",
     },
 }
+
+# Used only when Gemini returns 404 for the default model and LLM_MODEL is unset.
+GEMINI_FALLBACK_MODEL = "gemini-3.5-flash-lite"
 
 
 def llm_settings() -> tuple[str, str, str]:

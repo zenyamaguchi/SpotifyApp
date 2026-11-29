@@ -41,6 +41,7 @@ export type ListeningSummary = {
     summary: string | null;
     cached: boolean;
     reason: SummaryReason | null;
+    detail: string | null;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -215,11 +216,17 @@ export async function getListeningSummary(
             ? data.reason
             : null;
 
+    const detail =
+        typeof data.detail === "string" && data.detail.trim() !== ""
+            ? data.detail.trim().slice(0, 240)
+            : null;
+
     return {
         available,
         title,
         summary,
         cached: data.cached === true,
         reason: available ? null : reason ?? "failed",
+        detail,
     };
 }
