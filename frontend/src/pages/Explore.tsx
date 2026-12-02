@@ -45,7 +45,9 @@ function Explore() {
             <div className="page-intro">
                 <div>
                     <h1>Explore your music universe</h1>
-                    <p className="lede">Artists with similar descriptions sit closer together.</p>
+                    <p className="lede">
+                        Artists with similar descriptions sit closer together. Click one for its nearest neighbors.
+                    </p>
                 </div>
                 <TimeRangeToggle value={timeRange} onChange={setTimeRange} />
             </div>

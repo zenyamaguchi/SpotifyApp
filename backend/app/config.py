@@ -1,7 +1,13 @@
+from pathlib import Path
+
 from dotenv import load_dotenv
 import os
 
-load_dotenv()
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+REPO_ROOT = BACKEND_DIR.parent
+# Either file is enough. The repo-root file wins when both define a variable.
+load_dotenv(REPO_ROOT / ".env")
+load_dotenv(BACKEND_DIR / ".env")
 
 CLIENT_ID = os.getenv("CLIENT_ID")
 CLIENT_SECRET = os.getenv("CLIENT_SECRET")
@@ -37,6 +43,12 @@ GEMINI_FALLBACK_MODEL = "gemini-3.5-flash-lite"
 EMBEDDING_PROVIDER = os.getenv("EMBEDDING_PROVIDER", "gemini").strip().lower() or "gemini"
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "").strip()
 GEMINI_EMBEDDING_MODEL = "gemini-embedding-2"
+# Must match vector(N) in backend/sql/001_artists.sql. The map asks Gemini for this width.
+EMBEDDING_DIMENSIONS = 768
+
+# Postgres with pgvector. Empty means the discovery map stays in memory and
+# similar-artist queries report that the database is not configured.
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 
 
 def llm_settings() -> tuple[str, str, str]:

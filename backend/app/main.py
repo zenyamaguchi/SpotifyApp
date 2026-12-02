@@ -1,14 +1,25 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
 from app.config import SESSION_HTTPS_ONLY
 from app.routes.auth import router as auth_router
 from app.routes.spotify import router as spotify_router
+from app.services import artist_store
 from starlette.middleware.sessions import SessionMiddleware
 from fastapi.middleware.cors import CORSMiddleware
 from pathlib import Path
 from fastapi.staticfiles import StaticFiles
 
-app = FastAPI()
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Idempotent. A missing DATABASE_URL or a down database does not stop the API.
+    artist_store.init_schema()
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
 app.add_middleware(
     SessionMiddleware,
     secret_key="your-secret-key",

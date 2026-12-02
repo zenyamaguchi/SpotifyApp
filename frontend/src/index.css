@@ -471,6 +471,8 @@ input {
 
 .map-frame {
   position: relative;
+  display: flex;
+  align-items: stretch;
   background:
     radial-gradient(420px 220px at 50% 45%, rgba(29, 185, 84, 0.08), transparent 70%),
     #101010;
@@ -491,17 +493,17 @@ input {
   cursor: grabbing;
 }
 
+.map-dot,
 .map-dot circle {
   cursor: pointer;
 }
 
 .map-controls {
-  position: absolute;
-  top: 10px;
-  right: 10px;
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 6px;
+  padding: 10px;
 }
 
 .map-controls button {
@@ -515,12 +517,13 @@ input {
   font: inherit;
   font-size: 14px;
   font-weight: 650;
+  white-space: nowrap;
   cursor: pointer;
 }
 
 .map-controls button:focus-visible,
 .map-results button:focus-visible,
-.map-dot circle:focus-visible {
+.map-dot:focus-visible {
   outline: 2px solid #fff;
   outline-offset: 2px;
 }
@@ -806,4 +809,76 @@ input {
     min-height: 380px;
     height: 68vh;
   }
+}
+
+.similar-artists {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.similar-artists h3 {
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.similar-artists ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  max-height: 280px;
+  overflow: auto;
+}
+
+.similar-artists button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  padding: 6px 4px;
+  border-radius: 8px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.similar-artists button:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.similar-artists button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.similar-artists .artwork {
+  width: 32px;
+  height: 32px;
+  font-size: 13px;
+}
+
+.similar-artists .media-title,
+.similar-artists .media-sub {
+  display: block;
+}
+
+.similar-score {
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
 }
