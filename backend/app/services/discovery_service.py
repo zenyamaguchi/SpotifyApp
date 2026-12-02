@@ -6,7 +6,7 @@ import threading
 import httpx
 
 from app import config
-from app.services import spotify_service
+from app.services import artist_store, spotify_service
 from app.services.summary_service import upstream_detail
 
 logger = logging.getLogger(__name__)
@@ -226,7 +226,7 @@ def embed_texts(texts: list[str]) -> tuple[list[list[float]], str]:
     _, base_url, _chat_model = config.llm_settings()
     model = config.EMBEDDING_MODEL or config.GEMINI_EMBEDDING_MODEL
     vectors: list[list[float]] = []
-    use_dimensions: int | None = 768
+    use_dimensions: int | None = config.EMBEDDING_DIMENSIONS
     for start in range(0, len(texts), 32):
         chunk = texts[start : start + 32]
         try:
@@ -377,6 +377,74 @@ def _cluster_label(artists: list[dict]) -> str:
     return max(counts, key=counts.get)
 
 
+def _vectors_match_schema(vectors: list[list[float]]) -> bool:
+    width = config.EMBEDDING_DIMENSIONS
+    return bool(vectors) and all(len(vector) == width for vector in vectors)
+
+
+def embeddings_for(artists: list[dict]) -> tuple[list[list[float]], str]:
+    """Embed artist descriptions, reusing vectors already stored in Postgres.
+
+    Artists whose stored description still matches are not sent to the provider.
+    A missing DATABASE_URL or a database error falls through to a full recompute.
+    Vectors whose length is not vector(N) are used for this map and not stored.
+    """
+    texts = [artist_text(artist) for artist in artists]
+    stored = artist_store.cached_embeddings(
+        [(artist["id"], texts[index]) for index, artist in enumerate(artists)]
+    )
+    missing = [index for index, artist in enumerate(artists) if artist["id"] not in stored]
+    fallback_model = config.EMBEDDING_MODEL or config.GEMINI_EMBEDDING_MODEL
+    if not missing:
+        model = fallback_model
+        for artist in artists:
+            cached_model = stored[artist["id"]].get("model")
+            if isinstance(cached_model, str) and cached_model.strip():
+                model = cached_model
+                break
+        logger.info("Reused %s artist embeddings from Postgres", len(artists))
+        return [stored[artist["id"]]["embedding"] for artist in artists], model
+
+    fresh, fresh_model = embed_texts([texts[index] for index in missing])
+    if _vectors_match_schema(fresh):
+        fresh_at = {index: vector for index, vector in zip(missing, fresh)}
+        artist_store.upsert_artists([
+            {
+                "id": artists[index]["id"],
+                "name": artists[index]["name"],
+                "genres": artists[index]["genres"],
+                "description": texts[index],
+                "embedding": fresh_at[index],
+                "image": artists[index].get("image"),
+                "popularity": artists[index].get("popularity") or 0,
+                "spotify_url": artists[index].get("spotify_url"),
+                "embedding_model": fresh_model,
+            }
+            for index in missing
+        ])
+        logger.info(
+            "Stored %s artist embeddings; reused %s",
+            len(missing),
+            len(artists) - len(missing),
+        )
+        vectors = [
+            fresh_at[index] if index in fresh_at else stored[artist["id"]]["embedding"]
+            for index, artist in enumerate(artists)
+        ]
+        return vectors, fresh_model
+
+    width = len(fresh[0]) if fresh else 0
+    logger.warning(
+        "Embedding length %s does not match vector(%s); leaving stored embeddings unchanged",
+        width,
+        config.EMBEDDING_DIMENSIONS,
+    )
+    if len(missing) == len(artists):
+        return fresh, fresh_model
+    # Cached rows are a different width than this response, so recompute everyone in memory.
+    return embed_texts(texts)
+
+
 def build_layout(artists: list[dict], vectors: list[list[float]]) -> tuple[list[dict], list[dict]]:
     k = 1 if len(artists) < 4 else min(6, max(2, round(len(artists) ** 0.5 / 1.6)))
     labels = cluster_kmeans([_normalize(vector) for vector in vectors], k)
@@ -412,14 +480,11 @@ def build_layout(artists: list[dict], vectors: list[list[float]]) -> tuple[list[
 
 
 def build_map(access_token: str, time_range: str) -> dict:
-    if config.EMBEDDING_PROVIDER != "fastembed" and not config.LLM_API_KEY.strip():
-        return unavailable("unconfigured", "missing key")
-
     artists, note = collect_artists(access_token, time_range)
     if not artists:
         return unavailable("empty")
 
-    vectors, model = embed_texts([artist_text(artist) for artist in artists])
+    vectors, model = embeddings_for(artists)
     clusters, placed = build_layout(artists, vectors)
     return {
         "available": True,

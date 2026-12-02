@@ -329,3 +329,70 @@ export async function getDiscoveryMap(timeRange: TimeRange = "medium_term"): Pro
         artists,
     };
 }
+
+export type SimilarArtist = {
+    id: string;
+    name: string;
+    genres: string[];
+    image: string | null;
+    popularity: number;
+    spotify_url: string;
+    distance: number;
+    similarity: number;
+};
+
+export type SimilarArtists = {
+    available: boolean;
+    reason: "unconfigured" | "unavailable" | "not_found" | null;
+    detail: string | null;
+    artists: SimilarArtist[];
+};
+
+export async function getSimilarArtists(artistId: string, limit = 6): Promise<SimilarArtists> {
+    if (!/^[A-Za-z0-9]+$/.test(artistId)) {
+        throw new Error("Invalid artist id");
+    }
+    const params = new URLSearchParams({ limit: String(limit) });
+    const data = await readJson(
+        await apiFetch(`/api/artists/${artistId}/similar?${params}`),
+        "similar artists",
+    );
+    if (!isRecord(data)) {
+        throw new Error("Unexpected similar artists response");
+    }
+
+    const artists = Array.isArray(data.artists)
+        ? data.artists.flatMap((artist) => {
+            if (!isRecord(artist) || typeof artist.id !== "string" || typeof artist.name !== "string") {
+                return [];
+            }
+            const similarity = typeof artist.similarity === "number" ? artist.similarity : 0;
+            return [{
+                id: artist.id,
+                name: artist.name,
+                genres: Array.isArray(artist.genres)
+                    ? artist.genres.filter((genre): genre is string => typeof genre === "string")
+                    : [],
+                image: typeof artist.image === "string" ? artist.image : null,
+                popularity: typeof artist.popularity === "number" ? artist.popularity : 0,
+                spotify_url: typeof artist.spotify_url === "string"
+                    ? artist.spotify_url
+                    : `https://open.spotify.com/artist/${artist.id}`,
+                distance: typeof artist.distance === "number" ? artist.distance : 0,
+                similarity: Math.min(1, Math.max(0, similarity)),
+            }];
+        })
+        : [];
+
+    const reason =
+        data.reason === "unconfigured" || data.reason === "unavailable" || data.reason === "not_found"
+            ? data.reason
+            : null;
+
+    return {
+        available: data.available === true,
+        reason: data.available === true ? null : reason ?? "unavailable",
+        detail: typeof data.detail === "string" && data.detail.trim() !== "" ? data.detail.trim() : null,
+        artists,
+    };
+}
